@@ -12,15 +12,26 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
 
-DB_NAME = "tutor_planner.db"
+# Имя файла БД можно переопределить в .env (DB_NAME=...),
+# по умолчанию — локальный файл рядом с db.py.
+DB_NAME = os.getenv("DB_NAME", "tutor_planner.db")
 DB_PATH = Path(__file__).resolve().parent / DB_NAME
 
 # Допустимые статусы занятия
 STATUSES = ("planned", "completed", "canceled")
+
+
+class DBError(Exception):
+    """Сбой обращения к базе (в отличие от ошибки валидации — ValueError).
+
+    Функции ниже ловят sqlite3.Error и поднимают DBError,
+    чтобы UI показал st.error вместо трейсбека.
+    """
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS Students (
@@ -88,13 +99,16 @@ def add_student(name: str, subject: str = "", contact: str = "",
     if rate < 0:
         raise ValueError("Ставка не может быть отрицательной")
 
-    with get_connection() as conn:
-        cur = conn.execute(
-            "INSERT INTO Students (name, subject, contact, rate) "
-            "VALUES (?, ?, ?, ?)",
-            (name, subject.strip(), contact.strip(), float(rate)),
-        )
-        return cur.lastrowid
+    try:
+        with get_connection() as conn:
+            cur = conn.execute(
+                "INSERT INTO Students (name, subject, contact, rate) "
+                "VALUES (?, ?, ?, ?)",
+                (name, subject.strip(), contact.strip(), float(rate)),
+            )
+            return cur.lastrowid
+    except sqlite3.Error as exc:
+        raise DBError(f"Не удалось сохранить ученика: {exc}") from exc
 
 
 def update_student(student_id: int, name: str, subject: str,
@@ -106,12 +120,16 @@ def update_student(student_id: int, name: str, subject: str,
     if rate < 0:
         raise ValueError("Ставка не может быть отрицательной")
 
-    with get_connection() as conn:
-        conn.execute(
-            "UPDATE Students SET name = ?, subject = ?, contact = ?, rate = ? "
-            "WHERE id = ?",
-            (name, subject.strip(), contact.strip(), float(rate), student_id),
-        )
+    try:
+        with get_connection() as conn:
+            conn.execute(
+                "UPDATE Students SET name = ?, subject = ?, contact = ?, "
+                "rate = ? WHERE id = ?",
+                (name, subject.strip(), contact.strip(), float(rate),
+                 student_id),
+            )
+    except sqlite3.Error as exc:
+        raise DBError(f"Не удалось обновить ученика: {exc}") from exc
 
 
 # --- Занятия --------------------------------------------------------------
@@ -125,17 +143,20 @@ def add_lesson(student_id: int, lesson_date: date, lesson_time: str,
         raise ValueError("Укажите дату занятия")
     if not lesson_time:
         raise ValueError("Укажите время занятия")
-    if not get_student(student_id):
-        raise ValueError("Ученик не найден")
 
-    with get_connection() as conn:
-        cur = conn.execute(
-            "INSERT INTO Lessons (student_id, date, time, status, note) "
-            "VALUES (?, ?, ?, 'planned', ?)",
-            (student_id, lesson_date.isoformat(), str(lesson_time),
-             (note or "").strip()),
-        )
-        return cur.lastrowid
+    try:
+        if not get_student(student_id):
+            raise ValueError("Ученик не найден")
+        with get_connection() as conn:
+            cur = conn.execute(
+                "INSERT INTO Lessons (student_id, date, time, status, note) "
+                "VALUES (?, ?, ?, 'planned', ?)",
+                (student_id, lesson_date.isoformat(), str(lesson_time),
+                 (note or "").strip()),
+            )
+            return cur.lastrowid
+    except sqlite3.Error as exc:
+        raise DBError(f"Не удалось сохранить занятие: {exc}") from exc
 
 
 def update_lesson(lesson_id: int, *, lesson_date: date | None = None,
@@ -162,20 +183,28 @@ def update_lesson(lesson_id: int, *, lesson_date: date | None = None,
         return
 
     values.append(lesson_id)
-    with get_connection() as conn:
-        conn.execute(
-            f"UPDATE Lessons SET {', '.join(fields)} WHERE id = ?", values
-        )
+    try:
+        with get_connection() as conn:
+            conn.execute(
+                f"UPDATE Lessons SET {', '.join(fields)} WHERE id = ?",
+                values,
+            )
+    except sqlite3.Error as exc:
+        raise DBError(f"Не удалось обновить занятие: {exc}") from exc
 
 
 def set_lesson_status(lesson_id: int, status: str) -> None:
     """Сменить статус занятия (без физического удаления)."""
     if status not in STATUSES:
         raise ValueError(f"Недопустимый статус: {status}")
-    with get_connection() as conn:
-        conn.execute(
-            "UPDATE Lessons SET status = ? WHERE id = ?", (status, lesson_id)
-        )
+    try:
+        with get_connection() as conn:
+            conn.execute(
+                "UPDATE Lessons SET status = ? WHERE id = ?",
+                (status, lesson_id),
+            )
+    except sqlite3.Error as exc:
+        raise DBError(f"Не удалось изменить статус: {exc}") from exc
 
 
 def get_lesson(lesson_id: int) -> dict | None:
