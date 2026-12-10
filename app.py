@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import html
+import logging
 import os
 from datetime import date, timedelta
 
@@ -163,6 +164,23 @@ def _generate_hw(topic: str) -> str:
         max_tokens=500,
     )
     return (response.choices[0].message.content or "").strip()
+
+
+def _show_ai_error(exc: Exception) -> None:
+    """Понятное сообщение об ошибке ИИ; детали — в лог сервера."""
+    logging.getLogger(__name__).exception("Сбой генерации ДЗ: %s", exc)
+    status = getattr(exc, "status_code", None)
+    if status == 401:
+        st.error("Неверный OPENAI_API_KEY в файле .env.")
+    elif status == 403:
+        st.error(
+            "OpenAI недоступен из вашего региона. Добавьте HTTPS_PROXY "
+            "в .env или укажите OPENAI_BASE_URL для другого провайдера."
+        )
+    elif status == 429:
+        st.error("Лимит запросов к ИИ исчерпан. Попробуйте позже.")
+    else:
+        st.error("Не удалось получить ответ от ИИ. Попробуйте ещё раз.")
 
 
 # --- Экран: неделя --------------------------------------------------------
@@ -394,11 +412,8 @@ def _render_lesson_card(lesson: dict) -> None:
                     try:
                         with st.spinner("ИИ генерирует домашнее задание…"):
                             st.session_state[draft_key] = _generate_hw(topic)
-                    except Exception:
-                        st.error(
-                            "Не удалось получить ответ от ИИ. "
-                            "Попробуйте ещё раз."
-                        )
+                    except Exception as exc:
+                        _show_ai_error(exc)
                     else:
                         st.rerun()
             elif note_discarded:
