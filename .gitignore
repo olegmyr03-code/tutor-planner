@@ -1,3 +1,11 @@
-".env" 
-"__pycache__/" 
-"*.db" 
+# Секреты — никогда в git (правило 6 из AGENTS.md)
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Локальная база данных пользователя
+*.db
