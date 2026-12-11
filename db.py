@@ -266,7 +266,8 @@ def set_lesson_status(lesson_id: int, status: str) -> None:
 def get_lesson(lesson_id: int) -> dict | None:
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT l.*, s.name AS student_name, s.rate AS rate "
+            "SELECT l.*, s.name AS student_name, s.rate AS rate, "
+            "s.color AS color "
             "FROM Lessons l JOIN Students s ON s.id = l.student_id "
             "WHERE l.id = ?",
             (lesson_id,),
@@ -287,7 +288,8 @@ def lessons_for_week(monday: date) -> list[dict]:
     sunday = monday + timedelta(days=6)
     with get_connection() as conn:
         rows = conn.execute(
-            "SELECT l.*, s.name AS student_name, s.rate AS rate "
+            "SELECT l.*, s.name AS student_name, s.rate AS rate, "
+            "s.color AS color "
             "FROM Lessons l JOIN Students s ON s.id = l.student_id "
             "WHERE l.date BETWEEN ? AND ? "
             "ORDER BY l.date, l.time",
