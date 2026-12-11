@@ -307,6 +307,18 @@ def render_week() -> None:
                 _render_lesson_card(lesson)
 
 
+def _color_dot(color: str | None, muted: bool = False) -> str:
+    """Цветной кружок ученика (HEX из Students.color)."""
+    if not color or len(color) != 7 or not color.startswith("#"):
+        color = "#B0B0B0"
+    opacity = " opacity:.45;" if muted else ""
+    return (
+        "<span style='display:inline-block; width:10px; height:10px; "
+        f"border-radius:50%; background:{color}; margin-right:6px;{opacity}'"
+        " aria-hidden='true'></span>"
+    )
+
+
 def _render_lesson_card(lesson: dict) -> None:
     """Карточка занятия в дне недели."""
     status = lesson["status"]
@@ -316,20 +328,24 @@ def _render_lesson_card(lesson: dict) -> None:
         f"{STATUS_LABELS[status]}"
     )
     with st.expander(title):
+        dot = _color_dot(lesson.get("color"), muted=canceled)
         # --- Визуальное отличие отменённых: серый фон + зачёркнутый текст ---
         if canceled:
             st.markdown(
                 "<div style='background:#f0f0f0; color:#9e9e9e; "
                 "padding:6px 10px; border-radius:6px; "
                 "text-decoration:line-through;'>"
-                f"{lesson['time']} · {html.escape(lesson['student_name'])} "
-                f"· (отменено)"
+                f"{lesson['time']} · {dot}"
+                f"{html.escape(lesson['student_name'])} · (отменено)"
                 "</div>",
                 unsafe_allow_html=True,
             )
         else:
-            st.caption(
-                f"{lesson['student_name']} · ставка {lesson['rate']:.0f}"
+            st.markdown(
+                f"{dot}<span style='color:#666; font-size:0.9em;'>"
+                f"{html.escape(lesson['student_name'])} · "
+                f"ставка {lesson['rate']:.0f}</span>",
+                unsafe_allow_html=True,
             )
 
         # --- Заметка: есть — показываем, нет — курсивом-заглушка ---
@@ -494,18 +510,34 @@ def render_students() -> None:
         st.info("Добавьте первого ученика, чтобы начать планировать занятия")
         return
 
-    st.dataframe(
-        [
-            {
-                "Имя": s["name"],
-                "Предмет": s["subject"],
-                "Контакт": s["contact"],
-                "Ставка": s["rate"],
-            }
-            for s in students
-        ],
-        width="stretch",
-        hide_index=True,
+    # Список учеников: HTML-таблица с цветными чипами —
+    # st.dataframe не умеет рисовать HEX-цвета в ячейках.
+    header = (
+        "<tr style='text-align:left; color:#888; font-size:0.85em;'>"
+        "<th>Имя</th><th>Предмет</th><th>Контакт</th>"
+        "<th style='text-align:right;'>Ставка</th></tr>"
+    )
+    rows = []
+    for s in students:
+        color = s["color"] or "#CCCCCC"
+        cell = "padding:7px 8px; border-top:1px solid #eee;"
+        rows.append(
+            "<tr>"
+            f"<td style='{cell}'><span style='display:inline-block; "
+            f"width:12px; height:12px; border-radius:4px; "
+            f"background:{color}; margin-right:8px; "
+            f"vertical-align:middle;'></span>"
+            f"<b>{html.escape(s['name'])}</b></td>"
+            f"<td style='{cell}'>{html.escape(s['subject'] or '—')}</td>"
+            f"<td style='{cell}'>{html.escape(s['contact'] or '—')}</td>"
+            f"<td style='{cell} text-align:right;'>{s['rate']:.0f}</td>"
+            "</tr>"
+        )
+    st.markdown(
+        "<div style='overflow-x:auto;'>"
+        "<table style='width:100%; border-collapse:collapse;'>"
+        f"{header}{''.join(rows)}</table></div>",
+        unsafe_allow_html=True,
     )
 
 
