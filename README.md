@@ -1,4 +1,4 @@
-# 📚 Tutor Planner — планировщик занятий репетитора
+# 📚 Планировщик занятий репетитора
 
 [![Deployed on Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://tutor-planner-ssdmmqqkvxvrvgtifzsv6d.streamlit.app/)
 
