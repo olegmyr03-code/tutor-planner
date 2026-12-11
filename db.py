@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import os
+import random
 import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
@@ -24,6 +25,25 @@ DB_PATH = Path(__file__).resolve().parent / DB_NAME
 
 # Допустимые статусы занятия
 STATUSES = ("planned", "completed", "canceled")
+
+# Палитра цветов учеников (приятные, контрастные на белом фоне)
+PALETTE = [
+    "#FF6B6B", "#4ECDC4", "#45B7D1", "#FFA07A", "#98D8C8",
+    "#F7DC6F", "#BB8FCE", "#85C1E2", "#F1948A", "#82E0AA",
+    "#F8C471", "#AED6F1",
+]
+
+
+def random_color() -> str:
+    """Случайный цвет из палитры."""
+    return random.choice(PALETTE)
+
+
+def _is_hex_color(value: str) -> bool:
+    """Проверка формата #RRGGBB."""
+    if not value or len(value) != 7 or not value.startswith("#"):
+        return False
+    return all(c in "0123456789abcdefABCDEF" for c in value[1:])
 
 
 class DBError(Exception):
@@ -39,7 +59,8 @@ CREATE TABLE IF NOT EXISTS Students (
     name    TEXT    NOT NULL,
     subject TEXT    NOT NULL DEFAULT '',
     contact TEXT    NOT NULL DEFAULT '',
-    rate    REAL    NOT NULL DEFAULT 0
+    rate    REAL    NOT NULL DEFAULT 0,
+    color   TEXT    NOT NULL DEFAULT ''   -- HEX #RRGGBB из PALETTE
 );
 
 CREATE TABLE IF NOT EXISTS Lessons (
@@ -68,9 +89,37 @@ def get_connection() -> sqlite3.Connection:
 
 
 def init_db() -> None:
-    """Создать таблицы, если их ещё нет (вызывается при первом запуске)."""
+    """Создать таблицы (если нет) и прогнать миграции."""
     with get_connection() as conn:
         conn.executescript(_SCHEMA)
+    migrate_add_color()
+
+
+def migrate_add_color() -> None:
+    """Миграция: добавить Students.color и заполнить цвета существующим.
+
+    Идемпотентна: если поле уже есть и у всех учеников задан цвет —
+    повторный вызов ничего не меняет.
+    """
+    with get_connection() as conn:
+        columns = [
+            row[1] for row in conn.execute("PRAGMA table_info(Students)")
+        ]
+        if "color" not in columns:
+            # у существующей таблицы нет колонки — добавляем
+            conn.execute(
+                "ALTER TABLE Students ADD COLUMN "
+                "color TEXT NOT NULL DEFAULT ''"
+            )
+        # ученики без цвета (в т.ч. только что добавленные колонкой)
+        without_color = conn.execute(
+            "SELECT id FROM Students WHERE color IS NULL OR color = ''"
+        ).fetchall()
+        for row in without_color:
+            conn.execute(
+                "UPDATE Students SET color = ? WHERE id = ?",
+                (random_color(), row["id"]),
+            )
 
 
 # --- Ученики --------------------------------------------------------------
@@ -91,20 +140,27 @@ def get_student(student_id: int) -> dict | None:
 
 
 def add_student(name: str, subject: str = "", contact: str = "",
-                rate: float = 0.0) -> int:
-    """Добавить ученика. Имя обязательно. Ставка не отрицательная."""
+                rate: float = 0.0, color: str | None = None) -> int:
+    """Добавить ученика. Имя обязательно. Ставка не отрицательная.
+
+    color — HEX #RRGGBB; если не задан — случайный из PALETTE.
+    """
     name = (name or "").strip()
     if not name:
         raise ValueError("Имя ученика обязательно")
     if rate < 0:
         raise ValueError("Ставка не может быть отрицательной")
+    if color is None:
+        color = random_color()
+    elif not _is_hex_color(color):
+        raise ValueError("Цвет должен быть в формате #RRGGBB")
 
     try:
         with get_connection() as conn:
             cur = conn.execute(
-                "INSERT INTO Students (name, subject, contact, rate) "
-                "VALUES (?, ?, ?, ?)",
-                (name, subject.strip(), contact.strip(), float(rate)),
+                "INSERT INTO Students (name, subject, contact, rate, color) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (name, subject.strip(), contact.strip(), float(rate), color),
             )
             return cur.lastrowid
     except sqlite3.Error as exc:
